@@ -4,12 +4,15 @@ from bs4 import BeautifulSoup
 import pandas as pd
 import json
 
+
 # ----------------------------
-# Helper Functions
+# Helper Function
 # ----------------------------
 def fetch_content(url, elements_to_extract):
     try:
-        response = requests.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"})
+        response = requests.get(
+            url, timeout=10, headers={"User-Agent": "Mozilla/5.0"}
+        )
         response.raise_for_status()
     except Exception as e:
         return {"URL": url, "Error": str(e)}
@@ -40,20 +43,26 @@ def fetch_content(url, elements_to_extract):
         paragraphs = [p.get_text(strip=True) for p in soup.find_all("p")]
         data["Paragraphs"] = " ".join(paragraphs[:10])  # limit to first 10 for readability
 
-    # Schema Markup
+    # Schema Markup (Type + Raw JSON)
     if "schema" in elements_to_extract:
         schemas = []
+        schema_types = []
         for script in soup.find_all("script", {"type": "application/ld+json"}):
             try:
                 schema_json = json.loads(script.string)
+                schemas.append(json.dumps(schema_json, ensure_ascii=False, indent=2))
+
+                # Handle both dict and list schema
                 if isinstance(schema_json, list):
                     for s in schema_json:
-                        schemas.append(s.get("@type", "Unknown"))
+                        schema_types.append(s.get("@type", "Unknown"))
                 else:
-                    schemas.append(schema_json.get("@type", "Unknown"))
+                    schema_types.append(schema_json.get("@type", "Unknown"))
             except Exception:
                 continue
-        data["Schema Types"] = ", ".join(set(schemas))
+
+        data["Schema Types"] = ", ".join(set(schema_types))
+        data["Schema JSON"] = "\n\n".join(schemas)
 
     return data
 
@@ -72,15 +81,21 @@ urls = [u.strip() for u in urls_input.replace(",", "\n").split("\n") if u.strip(
 
 # Selection of content to extract
 options = ["title", "description", "headings", "paragraphs", "schema"]
-elements_to_extract = st.multiselect("Select elements to fetch:", options, default=["title", "description"])
+elements_to_extract = st.multiselect(
+    "Select elements to fetch:", options, default=["title", "description"]
+)
 
 # Run crawler
 if st.button("Fetch Content") and urls:
     results = []
-    for url in urls:
+    progress = st.progress(0)
+
+    for i, url in enumerate(urls):
         results.append(fetch_content(url, elements_to_extract))
+        progress.progress((i + 1) / len(urls))
 
     df = pd.DataFrame(results)
+    st.success("✅ Crawling complete!")
     st.dataframe(df, use_container_width=True)
 
     # Download option
